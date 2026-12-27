@@ -1,0 +1,31 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Build executable
+        run: pyinstaller --noconfirm --clean --windowed --name PashaCatch --add-data "assets;assets" pasha_catch.py
+      - name: Package
+        run: Compress-Archive -Path dist/PashaCatch/* -DestinationPath PashaCatch-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PashaCatch-Windows
+          path: PashaCatch-Windows.zip
+          if-no-files-found: error
