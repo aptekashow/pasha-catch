@@ -21,7 +21,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
       - name: Build executable
-        run: pyinstaller --noconfirm --clean --windowed --name PashaCatch --add-data "assets;assets" pasha_catch.py
+        run: pyinstaller --noconfirm --clean --windowed --name PashaCatch pasha_catch.py
       - name: Package
         run: Compress-Archive -Path dist/PashaCatch/* -DestinationPath PashaCatch-Windows.zip
       - uses: actions/upload-artifact@v4
