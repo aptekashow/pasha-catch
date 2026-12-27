@@ -64,7 +64,7 @@ def draw_pasha(dst, x, sprite, t, move=0.0, flash=False):
         tint.fill((255, 190, 70, 55))
         image.blit(tint, (0, 0), special_flags=pygame.BLEND_RGBA_ADD)
     image = pygame.transform.rotozoom(image, angle, 1.0)
-    dst.blit(image, image.get_rect(center=(x, int(498 + bob)))))
+    dst.blit(image, image.get_rect(center=(x, int(498 + bob))))
 
 def draw_item(dst, item, leaf_sprite):
     x, y = int(item["x"]), int(item["y"])
