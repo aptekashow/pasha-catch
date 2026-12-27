@@ -54,20 +54,24 @@ def load_assets():
     leaf = pygame.image.load(ASSET_DIR / "maple_leaf.png").convert_alpha()
     return pygame.transform.smoothscale(pasha, (240, 368)), pygame.transform.smoothscale(leaf, (64, 69))
 
-def draw_pasha(dst, x, sprite, flash=False):
-    # Персонаж и корзина — единый рисунок, подготовленный для игры.
+def draw_pasha(dst, x, sprite, t, move=0.0, flash=False):
+    # Плавное покачивание корпуса и наклон в сторону движения.
+    bob = math.sin(t * 7.0) * 3.0
+    angle = max(-5.0, min(5.0, -move * 0.018)) + math.sin(t * 3.5) * 1.2
     image = sprite.copy()
     if flash:
         tint = pygame.Surface(image.get_size(), pygame.SRCALPHA)
         tint.fill((255, 190, 70, 55))
         image.blit(tint, (0, 0), special_flags=pygame.BLEND_RGBA_ADD)
-    dst.blit(image, (x - image.get_width() // 2, 314))
+    image = pygame.transform.rotozoom(image, angle, 1.0)
+    dst.blit(image, image.get_rect(center=(x, int(498 + bob)))))
 
 def draw_item(dst, item, leaf_sprite):
     x, y = int(item["x"]), int(item["y"])
     kind = item["kind"]
+    angle = item.get("angle", 0.0)
     if kind == "syringe":
-        # Игровая условная пиктограмма шприца, без реалистичных деталей.
+        # Условная игровая пиктограмма, без реалистичных деталей.
         surf = pygame.Surface((58, 24), pygame.SRCALPHA)
         pygame.draw.rect(surf, (235,245,250), (10,5,34,13), border_radius=3)
         pygame.draw.rect(surf, (210,70,70), (12,7,10,9), border_radius=2)
@@ -75,14 +79,20 @@ def draw_item(dst, item, leaf_sprite):
         pygame.draw.line(surf, (80,95,110), (51,11), (58,11), 2)
         pygame.draw.line(surf, (80,95,110), (5,3), (5,20), 2)
         pygame.draw.line(surf, (80,95,110), (5,11), (10,11), 2)
-        dst.blit(pygame.transform.rotate(surf, -25), (x-29,y-12))
+        surf = pygame.transform.rotate(surf, -25 + angle)
+        dst.blit(surf, surf.get_rect(center=(x, y)))
     elif kind == "pill":
-        pygame.draw.ellipse(dst, (90,65,55), (x-20,y-12,42,25))
-        pygame.draw.ellipse(dst, (248,242,222), (x-18,y-10,38,21))
-        pygame.draw.arc(dst, (220,75,85), (x-18,y-10,38,21), -math.pi/2, math.pi/2, 11)
-        pygame.draw.line(dst, (180,170,150), (x+1,y-9), (x+1,y+9), 2)
+        surf = pygame.Surface((48, 34), pygame.SRCALPHA)
+        pygame.draw.ellipse(surf, (90,65,55), (3,4,42,25))
+        pygame.draw.ellipse(surf, (248,242,222), (5,6,38,21))
+        pygame.draw.arc(surf, (220,75,85), (5,6,38,21), -math.pi/2, math.pi/2, 11)
+        pygame.draw.line(surf, (180,170,150), (24,7), (24,26), 2)
+        surf = pygame.transform.rotate(surf, angle)
+        dst.blit(surf, surf.get_rect(center=(x, y)))
     else:
-        dst.blit(leaf_sprite, (x - leaf_sprite.get_width() // 2, y - leaf_sprite.get_height() // 2))
+        sway = math.sin(item.get("phase", 0.0)) * 9
+        surf = pygame.transform.rotate(leaf_sprite, angle)
+        dst.blit(surf, surf.get_rect(center=(int(x+sway), y)))
 
 def main():
     pygame.init()
@@ -95,9 +105,12 @@ def main():
     small = pygame.font.SysFont("arial", 21)
     px, py = W//2, 525
     objects = []
+    particles = []
     score, lives, level = 0, 5, 1
     record = read_record()
     spawn, elapsed, flash = 0.0, 0.0, 0.0
+    player_velocity = 0.0
+    catch_pulse = 0.0
     paused = over = False
     t = 0.0
     running = True
@@ -113,33 +126,49 @@ def main():
                 elif e.key == pygame.K_SPACE and not over:
                     paused = not paused
                 elif e.key == pygame.K_RETURN and over:
-                    px, objects, score, lives, level = W//2, [], 0, 5, 1
-                    spawn = elapsed = flash = 0.0
+                    px, objects, particles, score, lives, level = W//2, [], [], 0, 5, 1
+                    spawn = elapsed = flash = catch_pulse = 0.0
                     paused = over = False
         keys = pygame.key.get_pressed()
         if not paused and not over:
             elapsed += dt
             level = 1 + score//12
+            old_px = px
             if keys[pygame.K_LEFT] or keys[pygame.K_a]:
                 px -= 440*dt
             if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
                 px += 440*dt
             px = max(100, min(W-125, px))
+            player_velocity = (px - old_px) / max(dt, 0.001)
             spawn -= dt
             if spawn <= 0:
                 lane = random.choice([145,380,620,855])
                 objects.append({"x":lane+random.randint(-40,40),"y":145,
                                 "vy":190+level*22+random.random()*45,
-                                "kind":random.choice(["syringe","pill","leaf"])})
+                                "kind":random.choice(["syringe","pill","leaf"]),
+                                "angle":random.uniform(-18,18),
+                                "spin":random.choice([-1,1])*random.uniform(55,125),
+                                "phase":random.random()*math.tau})
                 spawn = max(.34, 1.0-level*.065)
             catch = pygame.Rect(int(px-68), 525, 136, 58)
             for obj in objects[:]:
                 obj["y"] += obj["vy"]*dt
-                hit = pygame.Rect(int(obj["x"]-20),int(obj["y"]-18),40,36)
+                obj["angle"] += obj["spin"]*dt
+                obj["phase"] += dt*5.0
+                obj["x"] += math.sin(obj["phase"]*0.7)*18*dt
+                hit = pygame.Rect(int(obj["x"]-22),int(obj["y"]-19),44,38)
                 if catch.colliderect(hit):
                     objects.remove(obj)
                     score += 1
-                    flash = .14
+                    flash = .20
+                    catch_pulse = .22
+                    for _ in range(13):
+                        a = random.random()*math.tau
+                        speed = random.uniform(65, 210)
+                        particles.append({"x":obj["x"],"y":obj["y"],
+                                          "vx":math.cos(a)*speed,"vy":math.sin(a)*speed-45,
+                                          "life":random.uniform(.28,.55),"max":.55,
+                                          "r":random.randint(2,5)})
                 elif obj["y"] > H-15:
                     objects.remove(obj)
                     lives -= 1
@@ -149,11 +178,26 @@ def main():
                             record = score
                             write_record(record)
             flash = max(0, flash-dt)
+            catch_pulse = max(0, catch_pulse-dt)
+            for particle in particles[:]:
+                particle["life"] -= dt
+                particle["x"] += particle["vx"]*dt
+                particle["y"] += particle["vy"]*dt
+                particle["vy"] += 360*dt
+                if particle["life"] <= 0:
+                    particles.remove(particle)
 
         background(screen,t)
         for obj in objects:
             draw_item(screen,obj,leaf_sprite)
-        draw_pasha(screen,int(px),pasha_sprite,flash>0)
+        for particle in particles:
+            k = max(0.0, particle["life"]/particle["max"])
+            radius = max(1, int(particle["r"]*k))
+            pygame.draw.circle(screen,(255,220,95),(int(particle["x"]),int(particle["y"])),radius)
+        draw_pasha(screen,int(px),pasha_sprite,t,player_velocity,flash>0)
+        if catch_pulse > 0:
+            radius = int(45 + (0.22-catch_pulse)*100)
+            pygame.draw.circle(screen,(255,235,120),(int(px),548),radius,3)
         pygame.draw.rect(screen,(29,47,64),(15,15,W-30,58),border_radius=15)
         pygame.draw.rect(screen,(110,150,170),(15,15,W-30,58),2,border_radius=15)
         text(screen,f"Счёт: {score}",font,(255,255,255),(125,44))
